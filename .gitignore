@@ -1,0 +1,58 @@
+# Dependencies
+node_modules/
+
+# Generated web / Electron builds and Windows installers
+/dist/
+/dist-electron/
+/release/
+*.exe
+*.msi
+*.blockmap
+
+# Local application data (orders, payments, accounts)
+/.data/
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.db
+*.db-journal
+*.db-shm
+*.db-wal
+
+# Environment secrets and signing credentials
+.env
+.env.*
+!.env.example
+!.env.*.example
+!.env.sample
+!.env.*.sample
+/.aws/
+*.pfx
+*.p12
+*.pem
+*.key
+
+# Test output, logs, and tool caches
+/test-results/
+/playwright-report/
+/coverage/
+.nyc_output/
+.vite/
+.cache/
+*.tsbuildinfo
+*.log
+.eslintcache
+
+# Editor and operating-system files
+.idea/
+.vs/
+*.suo
+*.user
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Keep package-lock.json, source code, docs, and the plan PDF in Git.
