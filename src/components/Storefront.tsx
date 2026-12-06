@@ -12,7 +12,7 @@ import { loadSharedMenu } from '../cloudMenu';
 import { ErrorMessage } from './ui';
 import {
   addFavorite, createCheckoutSession, deleteCustomerAddress, getCustomerAddresses, getCustomerOrders,
-  getFavoriteIds, getSavedCards, productImage, removeFavorite, removeSavedCard, saveCustomerAddress,
+  getFavoriteIds, getSavedCards, claimGuestOrders, productImage, removeFavorite, removeSavedCard, saveCustomerAddress,
   type CustomerAddress, type SavedCard, type WebOrder,
 } from '../storeData';
 
@@ -22,6 +22,7 @@ type CartEntry = { id: string; count: number; variant?: string };
 const cartKey = 'langle49-web-cart';
 const favoritesKey = 'langle49-web-favorites';
 const languageKey = 'langle49-language';
+const postOrderEmailKey = 'langle49-post-order-email';
 const copy = {
   fr: {
     tagline: 'QUALITÉ & GOURMANDISE', menu: 'La carte', favorites: 'Favoris', account: 'Mon compte',
@@ -46,6 +47,11 @@ const copy = {
     savedCards: 'Cartes enregistrées', saveCard: 'Enregistrer cette carte pour mes prochains achats',
     saveAddress: 'Enregistrer cette adresse dans mon compte', savedAddress: 'Adresse enregistrée',
     save: 'Enregistrer', useAddress: 'Utiliser', expires: 'Expire', noCards: 'Aucune carte enregistrée.',
+    guestCheckout: 'Vous pouvez commander sans créer de compte. Après le paiement, vous pourrez créer un compte pour retrouver vos commandes, enregistrer vos adresses et recevoir les offres de L’Angle 49.',
+    postOrderTitle: 'Merci pour votre commande !',
+    postOrderBody: 'Créez un compte avec cette adresse e-mail pour retrouver cette commande après confirmation de votre e-mail, suivre vos prochaines commandes et enregistrer vos adresses.',
+    claimReady: 'Commande(s) précédente(s) associée(s) à votre compte.',
+    signupVerification: 'Compte créé. Vérifiez votre e-mail, puis connectez-vous avec la même adresse pour retrouver votre commande.',
   },
   en: {
     tagline: 'QUALITY & GOOD FOOD', menu: 'Menu', favorites: 'Favourites', account: 'My account',
@@ -70,6 +76,11 @@ const copy = {
     savedCards: 'Saved cards', saveCard: 'Save this card for next time',
     saveAddress: 'Save this address to my account', savedAddress: 'Saved address',
     save: 'Save', useAddress: 'Use', expires: 'Expires', noCards: 'No saved cards.',
+    guestCheckout: 'You can order without creating an account. After payment, you can create one to find your orders, save addresses and receive L’Angle 49 offers.',
+    postOrderTitle: 'Thank you for your order!',
+    postOrderBody: 'Create an account with this email to find this order after verifying your email, track future orders and save your addresses.',
+    claimReady: 'Previous order(s) linked to your account.',
+    signupVerification: 'Account created. Verify your email, then sign in with the same address to find your order.',
   },
 };
 
@@ -107,6 +118,7 @@ export default function Storefront() {
   const [authMessage, setAuthMessage] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [authUser, setAuthUser] = useState<{ id?: string; email?: string } | null>(null);
+  const [postOrderSignup, setPostOrderSignup] = useState(false);
   const [orders, setOrders] = useState<WebOrder[]>([]);
   const [addresses, setAddresses] = useState<CustomerAddress[]>([]);
   const [savedCards, setSavedCards] = useState<SavedCard[]>([]);
@@ -119,7 +131,7 @@ export default function Storefront() {
   const [checkoutError, setCheckoutError] = useState('');
   const [checkoutBusy, setCheckoutBusy] = useState(false);
   const [notice, setNotice] = useState('');
-  const [customer, setCustomer] = useState({ name: '', phone: '', address: '', comment: '' });
+  const [customer, setCustomer] = useState({ name: '', email: '', phone: '', address: '', comment: '' });
   const checkoutRequestId = useRef(crypto.randomUUID());
   const t = copy[lang];
 
@@ -138,6 +150,7 @@ export default function Storefront() {
     const callback = consumeOAuthCallback();
     const session = getSession();
     setAuthUser(session?.user ?? null);
+    if (session?.user?.email) setCustomer((value) => ({ ...value, email: session.user.email ?? value.email }));
     if (callback) {
       setAuthMessage(callback.message);
       if (callback.passwordRecovery) { setPasswordRecovery(true); setPage('account'); }
@@ -153,11 +166,24 @@ export default function Storefront() {
       setPage('cart');
     }
     if (new URLSearchParams(location.search).get('payment') === 'success') {
+      const guestEmail = localStorage.getItem(postOrderEmailKey);
       setCart([]);
       checkoutRequestId.current = crypto.randomUUID();
       setNotice(lang === 'fr' ? 'Paiement reçu. Votre commande est transmise à la caisse.' : 'Payment received. Your order was sent to the cashier.');
+      if (!session?.user?.id && guestEmail) {
+        setCustomer((value) => ({ ...value, email: guestEmail }));
+        setPostOrderSignup(true);
+        setAuthMode('signup');
+      } else {
+        localStorage.removeItem(postOrderEmailKey);
+      }
       history.replaceState({}, '', '/account');
       setPage('account');
+    } else if (new URLSearchParams(location.search).get('payment') === 'cancelled') {
+      localStorage.removeItem(postOrderEmailKey);
+      setNotice(lang === 'fr' ? 'Paiement annulé. Votre panier est toujours disponible.' : 'Payment cancelled. Your cart is still available.');
+      history.replaceState({}, '', '/cart');
+      setPage('cart');
     }
     return () => window.removeEventListener('popstate', onPop);
   }, []);
@@ -184,6 +210,8 @@ export default function Storefront() {
     let alive = true;
     const refreshAccount = async () => {
       try {
+        const claimed = await claimGuestOrders();
+        if (claimed > 0 && alive) setAuthMessage(`${claimed} ${t.claimReady}`);
         const [remoteFavorites, history, savedAddresses] = await Promise.all([
           getFavoriteIds(authUser.id!), getCustomerOrders(authUser.id!), getCustomerAddresses(authUser.id!),
         ]);
@@ -252,8 +280,10 @@ export default function Storefront() {
     const form = new FormData(event.currentTarget);
     try {
       if (authMode === 'signup') {
+        localStorage.setItem('langle49-auth-return-to', '/account');
         await signUp(String(form.get('email')), String(form.get('password')));
-        setAuthMessage(lang === 'fr' ? 'Compte créé. Vérifiez votre e-mail pour confirmer l’inscription.' : 'Account created. Check your email to verify it.');
+        setAuthMessage(postOrderSignup ? t.signupVerification : (lang === 'fr' ? 'Compte créé. Vérifiez votre e-mail pour confirmer l’inscription.' : 'Account created. Check your email to verify it.'));
+        setAuthMode('login');
       } else {
         const session = await signIn(String(form.get('email')), String(form.get('password')));
         setAuthUser(session.user);
@@ -301,11 +331,10 @@ export default function Storefront() {
 
   const checkout = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (!authUser?.id) { navigate('/account?next=cart'); return; }
     setCheckoutBusy(true);
     setCheckoutError('');
     try {
-      if (saveAddressAtCheckout && !addresses.some((address) =>
+      if (authUser?.id && saveAddressAtCheckout && !addresses.some((address) =>
         address.address === customer.address.trim() && address.phone === customer.phone.trim())) {
         await saveCustomerAddress({
           userId: authUser.id,
@@ -321,12 +350,19 @@ export default function Storefront() {
       const result = await createCheckoutSession({
         requestId: checkoutRequestId.current,
         lines: cart.map((line) => ({ productId: line.id, quantity: line.count, variantId: line.variant })),
-        customer: { name: customer.name.trim(), phone: customer.phone.trim(), address: customer.address.trim() },
+        customer: {
+          name: customer.name.trim(),
+          email: (authUser?.email ?? customer.email).trim().toLowerCase(),
+          phone: customer.phone.trim(),
+          address: customer.address.trim(),
+        },
         comment: customer.comment.trim(),
         locale: lang,
         saveCard,
       });
       if (!result.url) throw new Error('La page de paiement n’a pas été créée.');
+      if (!authUser?.id) localStorage.setItem(postOrderEmailKey, customer.email.trim().toLowerCase());
+      else localStorage.removeItem(postOrderEmailKey);
       window.location.assign(result.url);
     } catch (cause) { setCheckoutError((cause as Error).message); setCheckoutBusy(false); }
   };
@@ -439,12 +475,14 @@ export default function Storefront() {
       {!cart.length ? <div className="shop-empty"><ShoppingBag size={42} /><h2>{t.emptyCart}</h2><button className="shop-cta" onClick={() => navigate('/')}>{t.discover}<ArrowRight size={17} /></button></div> : <div className="checkout-layout"><section className="checkout-lines">{cart.map((line) => { const product = productsById.get(line.id); const variant = product?.variants.find((option) => option.id === line.variant); return <article className="checkout-line" key={`${line.id}:${line.variant ?? ''}`}>{product && <img src={productImage(product)} alt="" onError={(event) => { event.currentTarget.src = '/catalog/Cheese.png'; }} />}<div className="checkout-line-copy"><h3>{product?.name ?? 'Article indisponible'}</h3>{variant && <p>{variant.name}</p>}<p>{product?.recipe.join(' · ')}</p><strong>{money(priceFor(line.id, line.variant) * line.count)}</strong></div><div className="quantity-control"><button aria-label="Diminuer" onClick={() => changeQuantity(line, line.count - 1)}><Minus size={15} /></button><span>{line.count}</span><button aria-label="Augmenter" onClick={() => changeQuantity(line, line.count + 1)}><Plus size={15} /></button></div><button className="remove-line" aria-label={t.remove} onClick={() => changeQuantity(line, 0)}><Trash2 size={17} /></button></article>; })}</section>
         <form className="checkout-form" onSubmit={checkout}><h2>{lang === 'fr' ? 'Livraison à Angers' : 'Delivery in Angers'}</h2>
           {authUser && addresses.length > 0 && <label>{t.savedAddress}<select value={selectedAddressId} onChange={(event) => { const address = addresses.find((item) => item.id === event.target.value); if (address) chooseAddress(address); else setSelectedAddressId(''); }}><option value="">{lang === 'fr' ? 'Choisir une adresse…' : 'Choose an address…'}</option>{addresses.map((address) => <option key={address.id} value={address.id}>{address.label}{address.is_default ? ' · ★' : ''} — {address.address}, {address.city}</option>)}</select></label>}
-          <label>{t.name}<input required autoComplete="name" maxLength={120} value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} /></label><label>{t.phone}<input required type="tel" autoComplete="tel" maxLength={40} value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} /></label><label>{t.address}<textarea required autoComplete="street-address" rows={3} maxLength={500} value={customer.address} onChange={(e) => { setSelectedAddressId(''); setCustomer({ ...customer, address: e.target.value }); }} /></label><label>{t.comment}<textarea rows={2} maxLength={500} value={customer.comment} onChange={(e) => setCustomer({ ...customer, comment: e.target.value })} /></label>
+          <label>{t.name}<input required autoComplete="name" maxLength={120} value={customer.name} onChange={(e) => setCustomer({ ...customer, name: e.target.value })} /></label>
+          {!authUser && <label>{t.email}<input required type="email" autoComplete="email" maxLength={254} value={customer.email} onChange={(e) => setCustomer({ ...customer, email: e.target.value })} /></label>}
+          <label>{t.phone}<input required type="tel" autoComplete="tel" maxLength={40} value={customer.phone} onChange={(e) => setCustomer({ ...customer, phone: e.target.value })} /></label><label>{t.address}<textarea required autoComplete="street-address" rows={3} maxLength={500} value={customer.address} onChange={(e) => { setSelectedAddressId(''); setCustomer({ ...customer, address: e.target.value }); }} /></label><label>{t.comment}<textarea rows={2} maxLength={500} value={customer.comment} onChange={(e) => setCustomer({ ...customer, comment: e.target.value })} /></label>
           {authUser && <>
             <label className="check-label"><input type="checkbox" checked={saveAddressAtCheckout} onChange={(event) => setSaveAddressAtCheckout(event.target.checked)} />{t.saveAddress}</label>
             <label className="check-label"><input type="checkbox" checked={saveCard} onChange={(event) => setSaveCard(event.target.checked)} />{t.saveCard}</label>
           </>}
-          {!authUser && <p className="checkout-login-hint">{t.connectOrders} <button type="button" onClick={() => navigate('/account?next=cart')}>{t.login}</button></p>}
+          {!authUser && <p className="checkout-login-hint">{t.guestCheckout} <button type="button" onClick={() => navigate('/account?next=cart')}>{t.login}</button></p>}
           <div className="checkout-summary"><div><span>{t.subtotal}</span><b>{money(cartTotal)}</b></div><div><span>{t.delivery}</span><b>{deliveryFee === null ? (lang === 'fr' ? 'Tarif à confirmer' : 'Fee to be confirmed') : deliveryFee ? money(deliveryFee) : (lang === 'fr' ? 'Offerte' : 'Included')}</b></div><div className="checkout-grand-total"><span>{t.total}</span><strong>{deliveryFee === null ? (lang === 'fr' ? 'À confirmer' : 'To be confirmed') : money(cartTotal + deliveryFee)}</strong></div></div>
           <p className="secure-note"><LockKeyhole size={16} />{t.secure} · Stripe Checkout</p>
           {checkoutError && <p className="auth-message" role="alert">{checkoutError}</p>}
@@ -467,6 +505,7 @@ export default function Storefront() {
 
     {page === 'account' && <main className="shop-page account-page">
       <div className="shop-page-heading"><div><span className="shop-kicker">L’ANGLE 49 · ANGERS</span><h1>{t.accountTitle}</h1><p>{authUser?.email ?? t.connectOrders}</p></div>{authUser && <button className="shop-back" onClick={logout}><LogOut size={16} />{t.signout}</button>}</div>
+      {postOrderSignup && !authUser && <section className="post-order-followup" role="status"><h2>{t.postOrderTitle}</h2><p>{t.postOrderBody}</p></section>}
       {passwordRecovery ? <section className="account-card account-page-card">
         <span className="shop-mark">49</span><h2>{lang === 'fr' ? 'Nouveau mot de passe' : 'Choose a new password'}</h2>
         <p>{lang === 'fr' ? 'Choisissez un nouveau mot de passe pour votre compte L’Angle 49.' : 'Choose a new password for your L’Angle 49 account.'}</p>
@@ -483,7 +522,7 @@ export default function Storefront() {
           <button className="google-login" disabled={!authConfigured || authBusy} onClick={() => { try { signInGoogle(); } catch (cause) { setAuthMessage((cause as Error).message); } }}><span>G</span>{t.google}</button>
           <div className="form-divider">{lang === 'fr' ? 'ou par e-mail' : 'or with email'}</div>
           <form onSubmit={authenticate}>
-            <label>{t.email}<input name="email" type="email" autoComplete="email" required /></label>
+            <label>{t.email}<input name="email" type="email" autoComplete="email" defaultValue={postOrderSignup ? customer.email : undefined} required /></label>
             <label>{t.password}<input name="password" type="password" autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} minLength={8} required /></label>
             <button className="shop-cta full" disabled={!authConfigured || authBusy}><LockKeyhole size={16} />{authMode === 'signup' ? t.create : t.signIn}</button>
           </form>

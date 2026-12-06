@@ -39,6 +39,7 @@ export async function authenticatedUser(request: Request) {
   return await response.json() as {
     id: string;
     email?: string;
+    email_confirmed_at?: string | null;
     app_metadata?: { role?: string };
   };
 }

@@ -1,15 +1,10 @@
 # Dependencies
 node_modules/
 
-# Generated web / Electron builds and Windows installers
+# Generated web build
 /dist/
-/dist-electron/
-/release/
-*.exe
-*.msi
-*.blockmap
 
-# Local application data (orders, payments, accounts)
+# Local development data kept out of Git
 /.data/
 *.sqlite
 *.sqlite-*

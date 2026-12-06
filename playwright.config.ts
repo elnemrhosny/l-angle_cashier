@@ -1,6 +1,3 @@
-import { mkdtempSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import { defineConfig } from '@playwright/test';
 export default defineConfig({
   testDir: './tests',
@@ -23,9 +20,9 @@ export default defineConfig({
     url: 'http://127.0.0.1:5174',
     reuseExistingServer: false,
     env: {
-      CAISSE_DB_PATH:
-        process.env.CAISSE_TEST_DB ||
-        join(mkdtempSync(join(tmpdir(), 'langle49-e2e-')), 'test.sqlite'),
+      VITE_SUPABASE_URL: 'https://test-project.supabase.co',
+      VITE_SUPABASE_PUBLISHABLE_KEY: 'sb_publishable_test',
+      VITE_DELIVERY_FEE_CENTS: '0',
     },
     timeout: 30000,
   },

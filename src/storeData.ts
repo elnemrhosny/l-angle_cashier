@@ -79,6 +79,26 @@ async function authorizedFetch(path: string, init: RequestInit = {}) {
   return data;
 }
 
+async function publicFunctionFetch(path: string, body: unknown) {
+  if (!authConfigured || !supabaseUrl || !publishableKey) {
+    throw new Error('La connexion à Supabase n’est pas configurée.');
+  }
+  const session = await getValidSession();
+  const headers = new Headers({ apikey: publishableKey, 'Content-Type': 'application/json' });
+  if (session?.access_token) headers.set('Authorization', `Bearer ${session.access_token}`);
+  const response = await fetch(`${supabaseUrl}${path}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const text = await response.text();
+  let data: unknown = null;
+  try { data = text ? JSON.parse(text) : null; } catch { data = text; }
+  if (!response.ok) {
+    const message = data && typeof data === 'object' && 'message' in data
+      ? String((data as { message: unknown }).message)
+      : typeof data === 'string' ? data : 'La requête a échoué.';
+    throw new Error(message);
+  }
+  return data;
+}
+
 export async function getFavoriteIds(userId: string): Promise<string[]> {
   const query = new URLSearchParams({ select: 'menu_item_id', user_id: `eq.${userId}` });
   const rows = (await authorizedFetch(`/rest/v1/favorites?${query}`)) as {
@@ -164,15 +184,19 @@ export async function removeSavedCard(paymentMethodId: string) {
 export async function createCheckoutSession(input: {
   requestId: string;
   lines: { productId: string; quantity: number; variantId?: string }[];
-  customer: { name: string; phone: string; address: string };
+  customer: { name: string; email: string; phone: string; address: string };
   comment: string;
   locale: 'fr' | 'en';
   saveCard: boolean;
 }): Promise<{ url: string }> {
-  return (await authorizedFetch('/functions/v1/create-checkout-session', {
-    method: 'POST',
-    body: JSON.stringify(input),
-  })) as { url: string };
+  return (await publicFunctionFetch('/functions/v1/create-checkout-session', input)) as { url: string };
+}
+
+export async function claimGuestOrders(): Promise<number> {
+  const result = await authorizedFetch('/functions/v1/claim-guest-orders', {
+    method: 'POST', body: JSON.stringify({}),
+  }) as { claimed?: number };
+  return result.claimed ?? 0;
 }
 
 export async function loadOnlineQueue(): Promise<WebOrder[]> {

@@ -2,7 +2,9 @@
 
 Supabase handles authentication and all application data. Stripe Checkout collects online card payments. A verified Stripe webhook marks the matching order paid in Supabase; the cashier then confirms it and atomically records the customer and kitchen receipt previews. The cashier and customer account read the same order row.
 
-The customer can create an account with Google or email, review previous orders, save multiple delivery addresses, and choose whether to save a card for a later purchase. Saving is opt-in. Stripe stores the card details; the app stores only the associated Stripe customer ID. See [Stripe’s guide to saving payment details for future use](https://docs.stripe.com/payments/checkout/save-and-reuse?payment-ui=stripe-hosted).
+Customers may place a delivery order as guests; a valid email, name, phone number and delivery address are required. Every online order must be paid by card through Stripe Checkout. Cash on delivery is not offered. After payment, guests are encouraged to create an account. Once they verify and sign in with the same email, the claim function links their paid guest orders to their account so they can track them later.
+
+Customers can also create an account with Google or email, review previous orders, save multiple delivery addresses, and choose whether to save a card for a later purchase. Saving is opt-in. Stripe stores the card details; the app stores only the associated Stripe customer ID. See [Stripe’s guide to saving payment details for future use](https://docs.stripe.com/payments/checkout/save-and-reuse?payment-ui=stripe-hosted).
 
 The current supplied QR menu is seeded by `supabase/migrations/202612060002_seed_current_menu.sql`. Menu edits made by an admin are written to `menu_items` in Supabase; both the website and cashier refresh from that table. Supabase is also the only data store for counter orders, online orders, ticket previews, refunds, restaurant settings, saved addresses and report data.
 
@@ -31,5 +33,6 @@ Subscribe to `checkout.session.completed`, `checkout.session.expired`, `checkout
 
 - Configure Stripe test keys and a verified webhook, then test with Stripe test cards and a verified customer account.
 - Confirm the delivery fee and add it to both the website and Supabase secrets.
-- In Supabase Auth, allow the production domain and Vercel preview callback URLs. Keep the admin and cashier roles in `app_metadata`.
+- Set the Supabase Auth Site URL to `https://l-angel-tacos-preview.vercel.app`. Add `https://l-angel-tacos-preview.vercel.app/**` and `https://l-angel-tacos-preview-*-elnemr.vercel.app/**` to Redirect URLs; add `http://127.0.0.1:5173/**` for local development. Supabase documents the Vercel preview wildcard format in its [Redirect URLs guide](https://supabase.com/docs/guides/auth/redirect-urls).
+- Set the Edge Function `APP_URL` secret to the production website origin before accepting real payments. Keep the admin and cashier roles in `app_metadata`.
 - Choose the kitchen/customer printers and cash drawer before replacing the visible simulations with physical device output.

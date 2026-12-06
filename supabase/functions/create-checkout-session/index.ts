@@ -7,8 +7,10 @@ Deno.serve(async (request: Request) => {
   if (request.method === 'OPTIONS') return new Response('ok', { headers: corsHeaders() });
   if (request.method !== 'POST') return json({ message: 'Méthode non autorisée.' }, 405);
   try {
+    const authorization = request.headers.get('authorization');
     const user = await authenticatedUser(request);
-    if (!user?.id || !user.email || !user.email_confirmed_at) return json({ message: 'Connectez-vous avec un compte e-mail vérifié avant de commander.' }, 401);
+    if (authorization && !user) return json({ message: 'Votre session a expiré. Reconnectez-vous puis réessayez.' }, 401);
+    if (user && (!user.email || !user.email_confirmed_at)) return json({ message: 'Vérifiez votre adresse e-mail avant de commander.' }, 403);
     const stripeSecret = Deno.env.get('STRIPE_SECRET_KEY') ?? '';
     const appUrl = Deno.env.get('APP_URL') ?? '';
     const rawFee = Deno.env.get('DELIVERY_FEE_CENTS');
@@ -19,7 +21,7 @@ Deno.serve(async (request: Request) => {
     const body = await request.json() as {
       requestId?: string;
       lines?: CartInput[];
-      customer?: { name?: string; phone?: string; address?: string };
+      customer?: { name?: string; email?: string; phone?: string; address?: string };
       comment?: string;
       locale?: string;
       saveCard?: boolean;
@@ -31,13 +33,15 @@ Deno.serve(async (request: Request) => {
     if (new Set(lines.map((line) => `${line.productId}:${line.variantId ?? ''}`)).size !== lines.length) return json({ message: 'Regroupez les quantités du même article et de la même option avant de payer.' }, 400);
     const customer = body.customer ?? {};
     const name = customer.name?.trim() ?? '';
+    const email = (user?.email ?? customer.email ?? '').trim().toLowerCase();
     const phone = customer.phone?.trim() ?? '';
     const address = customer.address?.trim() ?? '';
     if (!name || name.length > 120 || !phone || phone.length > 40 || !address || address.length > 500) return json({ message: 'Le nom, le téléphone et l’adresse de livraison sont obligatoires.' }, 400);
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ message: 'Saisissez une adresse e-mail valide pour recevoir la confirmation.' }, 400);
     const comment = (body.comment ?? '').trim();
     if (comment.length > 500) return json({ message: 'La consigne est trop longue.' }, 400);
     const locale = body.locale === 'en' ? 'en' : 'fr';
-    const saveCard = body.saveCard === true;
+    const saveCard = Boolean(user) && body.saveCard === true;
     const stripeBase = 'https://api.stripe.com/v1';
 
     const existingRows = await dbRequest(`orders?select=id,total_cents,checkout_session_id,status&checkout_request_id=eq.${body.requestId}&limit=1`) as { id: string; total_cents: number; checkout_session_id: string | null; status: string }[];
@@ -71,28 +75,31 @@ Deno.serve(async (request: Request) => {
     const total = subtotal + deliveryFee;
     if (total < 1 || total > 10000000) return json({ message: 'Le total de la commande est invalide.' }, 400);
 
-    const profiles = await dbRequest(`customer_payment_profiles?select=stripe_customer_id&user_id=eq.${user.id}&limit=1`) as { stripe_customer_id: string | null }[];
-    let stripeCustomerId = profiles[0]?.stripe_customer_id ?? '';
-    if (!stripeCustomerId) {
-      const customerForm = new URLSearchParams({ email: user.email, name, phone, 'metadata[supabase_user_id]': user.id });
-      const customerResponse = await fetch(`${stripeBase}/customers`, {
-        method: 'POST', headers: { Authorization: `Bearer ${stripeSecret}`, 'Content-Type': 'application/x-www-form-urlencoded' },
-        body: customerForm,
-      });
-      const stripeCustomer = await customerResponse.json() as { id?: string; error?: { message?: string } };
-      if (!customerResponse.ok || !stripeCustomer.id) return json({ message: stripeCustomer.error?.message ?? 'Stripe n’a pas pu créer votre profil de paiement.' }, 502);
-      stripeCustomerId = stripeCustomer.id;
-      await dbRequest('customer_payment_profiles?on_conflict=user_id', {
-        method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
-        body: JSON.stringify({ user_id: user.id, stripe_customer_id: stripeCustomerId, updated_at: new Date().toISOString() }),
-      });
+    let stripeCustomerId = '';
+    if (user) {
+      const profiles = await dbRequest(`customer_payment_profiles?select=stripe_customer_id&user_id=eq.${user.id}&limit=1`) as { stripe_customer_id: string | null }[];
+      stripeCustomerId = profiles[0]?.stripe_customer_id ?? '';
+      if (!stripeCustomerId) {
+        const customerForm = new URLSearchParams({ email, name, phone, 'metadata[supabase_user_id]': user.id });
+        const customerResponse = await fetch(`${stripeBase}/customers`, {
+          method: 'POST', headers: { Authorization: `Bearer ${stripeSecret}`, 'Content-Type': 'application/x-www-form-urlencoded' },
+          body: customerForm,
+        });
+        const stripeCustomer = await customerResponse.json() as { id?: string; error?: { message?: string } };
+        if (!customerResponse.ok || !stripeCustomer.id) return json({ message: stripeCustomer.error?.message ?? 'Stripe n’a pas pu créer votre profil de paiement.' }, 502);
+        stripeCustomerId = stripeCustomer.id;
+        await dbRequest('customer_payment_profiles?on_conflict=user_id', {
+          method: 'POST', headers: { Prefer: 'resolution=merge-duplicates,return=minimal' },
+          body: JSON.stringify({ user_id: user.id, stripe_customer_id: stripeCustomerId, updated_at: new Date().toISOString() }),
+        });
+      }
     }
 
     const created = await dbRequest('orders?select=id,order_number', {
       method: 'POST', headers: { Prefer: 'return=representation' },
       body: JSON.stringify({
-        user_id: user.id, status: 'pending_payment', channel: 'livraison', payment_method: 'card',
-        payment_status: 'pending', customer_name: name, customer_email: user.email,
+        ...(user ? { user_id: user.id } : {}), status: 'pending_payment', channel: 'livraison', payment_method: 'card',
+        payment_status: 'pending', customer_name: name, customer_email: email,
         customer_phone: phone, delivery_address: address, comment,
         subtotal_cents: subtotal, delivery_fee_cents: deliveryFee, total_cents: total,
         locale, source: 'online', checkout_request_id: body.requestId,
@@ -120,13 +127,17 @@ Deno.serve(async (request: Request) => {
     const form = new URLSearchParams();
     form.set('mode', 'payment');
     form.set('payment_method_types[0]', 'card');
-    form.set('customer', stripeCustomerId);
-    form.set('saved_payment_method_options[allow_redisplay_filters][0]', 'always');
-    form.set('saved_payment_method_options[payment_method_remove]', 'enabled');
+    if (stripeCustomerId) {
+      form.set('customer', stripeCustomerId);
+      form.set('saved_payment_method_options[allow_redisplay_filters][0]', 'always');
+      form.set('saved_payment_method_options[payment_method_remove]', 'enabled');
+    } else {
+      form.set('customer_email', email);
+    }
     form.set('client_reference_id', order.id);
     form.set('metadata[order_id]', order.id);
-    form.set('metadata[supabase_user_id]', user.id);
     form.set('metadata[save_card]', saveCard ? 'true' : 'false');
+    if (user) form.set('metadata[supabase_user_id]', user.id);
     if (saveCard) form.set('payment_intent_data[setup_future_usage]', 'off_session');
     form.set('success_url', `${appUrl}/account?payment=success&session_id={CHECKOUT_SESSION_ID}`);
     form.set('cancel_url', `${appUrl}/cart?payment=cancelled`);

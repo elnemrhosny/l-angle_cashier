@@ -34,7 +34,7 @@ async function authRequest(path: string, body: unknown) {
   return json;
 }
 export async function signIn(email: string, password: string) { const s=await authRequest('token?grant_type=password',{email,password}); storeSession(s); return s; }
-export async function signUp(email: string, password: string) { return authRequest('signup',{email,password,options:{emailRedirectTo:location.origin}}); }
+export async function signUp(email: string, password: string) { return authRequest('signup',{email,password,options:{emailRedirectTo:`${location.origin}/`}}); }
 export async function requestPasswordReset(email: string) {
   const redirect=new URL('/account',location.origin);
   redirect.searchParams.set('passwordRecovery','1');
@@ -51,5 +51,5 @@ export async function updatePassword(password: string) {
   if(!response.ok) throw new Error(json.msg||json.message||json.error_description||'Impossible de modifier le mot de passe.');
   return json;
 }
-export function signInGoogle() { if (!authConfigured) throw new Error('Configurez les variables Supabase dans .env.local avant de vous connecter.'); localStorage.setItem('langle49-auth-return-to', `${location.pathname}${location.search}`); location.href=`${supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(location.origin)}&apikey=${encodeURIComponent(publishableKey!)}`; }
+export function signInGoogle() { if (!authConfigured) throw new Error('Configurez les variables Supabase dans .env.local avant de vous connecter.'); localStorage.setItem('langle49-auth-return-to', `${location.pathname}${location.search}`); location.href=`${supabaseUrl}/auth/v1/authorize?provider=google&redirect_to=${encodeURIComponent(`${location.origin}/`)}&apikey=${encodeURIComponent(publishableKey!)}`; }
 export function signOut() { localStorage.removeItem(storageKey); }

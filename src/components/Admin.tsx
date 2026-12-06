@@ -553,15 +553,15 @@ export default function Admin({ boot, refresh }: { boot: Bootstrap; refresh: () 
           </div>
           <div className="summary-line">
             <span>Base de données</span>
-            <b>SQLite · sur cet ordinateur</b>
+            <b>Supabase · données partagées en ligne</b>
           </div>
           <div className="summary-line">
             <span>Sauvegardes automatiques</span>
             <b>Désactivées</b>
           </div>
           <div className="summary-line">
-            <span>Mises à jour automatiques</span>
-            <b>Canal de distribution à configurer</b>
+            <span>Application</span>
+            <b>Site web déployé sur Vercel</b>
           </div>
           <p className="inline-note">
             Cette version sert à préparer et tester la caisse. Les tickets sont des simulations non

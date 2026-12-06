@@ -15,6 +15,7 @@ Sign in to `/u49` with a Supabase Auth account assigned the `admin` or `cashier`
 ```sh
 npm run check
 npm run build
+npm test
 npm run preview
 ```
 
@@ -23,15 +24,16 @@ Vercel serves the Vite build. Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISH
 ## Current capabilities
 
 - Latest supplied menu in French and English, with persistent language selection.
-- Customer sign-up/sign-in with email or Google, separate cart, order history, favorites, multiple saved delivery addresses, and Stripe-hosted checkout.
+- Guest checkout with online card payment, plus optional email/Google accounts for order history, favorites, and multiple saved delivery addresses. A guest can create an account after ordering; verified matching email links their paid guest orders to the account.
 - Optional save-card consent; Stripe stores card details and Supabase stores only the Stripe customer reference.
 - Cashier counter sales, online order queue, order history, simulated customer/kitchen receipt jobs, refunds and sales reports from Supabase.
-- Admin menu and settings edits saved to Supabase and refreshed by the website and cashier.
+- Admin menu and settings edits saved centrally to Supabase and refreshed by the website and cashier.
 - Cashier history limited to seven Paris calendar days; admin reports can cover longer periods.
 
 ## Still needed before live service
 
 - Add Stripe test/live secrets and a verified webhook in Supabase.
+- Add the final Vercel domain and its preview pattern to Supabase Auth → URL Configuration → Redirect URLs; set the production domain as the Site URL and verify Google OAuth from the deployed site.
 - Confirm and configure the fixed delivery fee.
 - Replace the current low-resolution menu-derived food images with a licensed high-resolution photo set; the attempted Vercel image generation requires billing setup.
 - Choose printer and drawer hardware before enabling physical output. Current tickets and drawer actions are explicitly simulated.
