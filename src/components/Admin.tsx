@@ -9,6 +9,7 @@ import {
   RotateCcw,
 } from 'lucide-react';
 import { rpc } from '../api';
+import { requestPasswordReset } from '../auth';
 import { categories, money, type Bootstrap, type Product, type Settings } from '../shared/model';
 import { Modal, ErrorMessage } from './ui';
 export function AdminLogin({
@@ -24,12 +25,20 @@ export function AdminLogin({
   const [password, setPassword] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [resetMode, setResetMode] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     setBusy(true);
+    setError('');
     try {
-      const session = await rpc<{ role: string }>('admin.login', { email: email.trim(), password });
-      onSuccess(session.role);
+      if (resetMode) {
+        await requestPasswordReset(email);
+        setResetSent(true);
+      } else {
+        const session = await rpc<{ role: string }>('admin.login', { email: email.trim(), password });
+        onSuccess(session.role);
+      }
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -48,14 +57,14 @@ export function AdminLogin({
           <div className="auth-icon">
             <LockKeyhole size={30} />
           </div>
-          <p>
-            Saisissez l’adresse e-mail et le mot de passe de votre compte professionnel Supabase.
-          </p>
+          <p>{resetMode
+            ? 'Saisissez l’adresse e-mail de votre compte. Supabase vous enverra un lien pour choisir un nouveau mot de passe.'
+            : 'Saisissez l’adresse e-mail et le mot de passe de votre compte professionnel Supabase.'}</p>
           <label>
             Adresse e-mail
             <input autoFocus type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
           </label>
-          <label>
+          {!resetMode && <label>
             Mot de passe
             <input
               type="password"
@@ -66,16 +75,18 @@ export function AdminLogin({
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
-          </label>
-          <p className="muted small">
-            La connexion n’accorde que les permissions attribuées au rôle de ce compte.
-          </p>
+          </label>}
+          {!resetMode && <p className="muted small">La connexion n’accorde que les permissions attribuées au rôle de ce compte.</p>}
+          {resetSent && <p className="auth-message" role="status">Si cette adresse correspond à un compte, un lien de réinitialisation vient d’être envoyé.</p>}
+          <button className="text-button" type="button" disabled={busy} onClick={() => { setResetMode(!resetMode); setResetSent(false); setError(''); }}>
+            {resetMode ? 'Retour à la connexion' : 'Mot de passe oublié ?'}
+          </button>
           <ErrorMessage error={error} />
         </div>
         <footer className="modal-footer">
           {!required && <button className="secondary" type="button" onClick={onClose}>Annuler</button>}
           <button className="primary" disabled={busy}>
-            {busy ? 'Vérification…' : 'Se connecter'}
+            {busy ? (resetMode ? 'Envoi…' : 'Vérification…') : (resetMode ? 'Envoyer le lien' : 'Se connecter')}
           </button>
         </footer>
       </form>

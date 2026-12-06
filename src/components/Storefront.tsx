@@ -5,7 +5,8 @@ import {
 } from 'lucide-react';
 import { categories, money, type Product } from '../shared/model';
 import {
-  authConfigured, consumeOAuthCallback, getSession, signIn, signInGoogle, signOut, signUp,
+  authConfigured, consumeOAuthCallback, getSession, requestPasswordReset, signIn, signInGoogle,
+  signOut, signUp, updatePassword,
 } from '../auth';
 import { loadSharedMenu } from '../cloudMenu';
 import { ErrorMessage } from './ui';
@@ -101,6 +102,8 @@ export default function Storefront() {
   const [products, setProducts] = useState<Product[]>([]);
   const [catalogError, setCatalogError] = useState('');
   const [authMode, setAuthMode] = useState<'login' | 'signup'>('login');
+  const [resetMode, setResetMode] = useState(false);
+  const [passwordRecovery, setPasswordRecovery] = useState(() => new URLSearchParams(location.search).get('passwordRecovery') === '1');
   const [authMessage, setAuthMessage] = useState('');
   const [authBusy, setAuthBusy] = useState(false);
   const [authUser, setAuthUser] = useState<{ id?: string; email?: string } | null>(null);
@@ -135,14 +138,17 @@ export default function Storefront() {
     const callback = consumeOAuthCallback();
     const session = getSession();
     setAuthUser(session?.user ?? null);
-    if (callback) setAuthMessage(callback);
+    if (callback) {
+      setAuthMessage(callback.message);
+      if (callback.passwordRecovery) { setPasswordRecovery(true); setPage('account'); }
+    }
     const returnTo = localStorage.getItem('langle49-auth-return-to');
-    if (session?.user?.id && returnTo) {
+    if (!callback?.passwordRecovery && !passwordRecovery && session?.user?.id && returnTo) {
       localStorage.removeItem('langle49-auth-return-to');
       const target = returnTo === '/account?next=cart' ? '/cart' : returnTo;
       history.replaceState({}, '', target);
       setPage(currentPage());
-    } else if (session?.user?.id && new URLSearchParams(location.search).get('next') === 'cart') {
+    } else if (!callback?.passwordRecovery && !passwordRecovery && session?.user?.id && new URLSearchParams(location.search).get('next') === 'cart') {
       history.replaceState({}, '', '/cart');
       setPage('cart');
     }
@@ -254,6 +260,41 @@ export default function Storefront() {
         setAuthMessage(lang === 'fr' ? 'Connexion réussie.' : 'You are signed in.');
         if (new URLSearchParams(location.search).get('next') === 'cart') navigate('/cart');
       }
+    } catch (cause) { setAuthMessage((cause as Error).message); }
+    finally { setAuthBusy(false); }
+  };
+
+  const sendPasswordReset = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setAuthBusy(true);
+    setAuthMessage('');
+    const form = new FormData(event.currentTarget);
+    try {
+      await requestPasswordReset(String(form.get('email')));
+      setAuthMessage(lang === 'fr'
+        ? 'Si cette adresse correspond à un compte, un lien de réinitialisation vient d’être envoyé.'
+        : 'If this address matches an account, a password reset link has been sent.');
+    } catch (cause) { setAuthMessage((cause as Error).message); }
+    finally { setAuthBusy(false); }
+  };
+
+  const completePasswordReset = async (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const form = new FormData(event.currentTarget);
+    const password = String(form.get('newPassword'));
+    if (password !== String(form.get('confirmPassword'))) {
+      setAuthMessage(lang === 'fr' ? 'Les deux mots de passe ne correspondent pas.' : 'The passwords do not match.');
+      return;
+    }
+    setAuthBusy(true);
+    setAuthMessage('');
+    try {
+      await updatePassword(password);
+      signOut();
+      setAuthUser(null);
+      setPasswordRecovery(false);
+      history.replaceState({}, '', '/account');
+      setAuthMessage(lang === 'fr' ? 'Mot de passe modifié. Vous pouvez maintenant vous connecter à la caisse.' : 'Password updated. You can now sign in to the cashier.');
     } catch (cause) { setAuthMessage((cause as Error).message); }
     finally { setAuthBusy(false); }
   };
@@ -426,7 +467,39 @@ export default function Storefront() {
 
     {page === 'account' && <main className="shop-page account-page">
       <div className="shop-page-heading"><div><span className="shop-kicker">L’ANGLE 49 · ANGERS</span><h1>{t.accountTitle}</h1><p>{authUser?.email ?? t.connectOrders}</p></div>{authUser && <button className="shop-back" onClick={logout}><LogOut size={16} />{t.signout}</button>}</div>
-      {!authUser ? <section className="account-card account-page-card"><span className="shop-mark">49</span><h2>{t.account}</h2><p>{authConfigured ? t.connectOrders : (lang === 'fr' ? 'Configurez les variables Supabase dans .env.local.' : 'Set your Supabase variables in .env.local.')}</p><button className="google-login" disabled={!authConfigured || authBusy} onClick={() => { try { signInGoogle(); } catch (cause) { setAuthMessage((cause as Error).message); } }}><span>G</span>{t.google}</button><div className="form-divider">{lang === 'fr' ? 'ou par e-mail' : 'or with email'}</div><form onSubmit={authenticate}><label>{t.email}<input name="email" type="email" autoComplete="email" required /></label><label>{t.password}<input name="password" type="password" autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} minLength={8} required /></label><button className="shop-cta full" disabled={!authConfigured || authBusy}><LockKeyhole size={16} />{authMode === 'signup' ? t.create : t.signIn}</button></form><button className="auth-switch" onClick={() => { setAuthMode(authMode === 'login' ? 'signup' : 'login'); setAuthMessage(''); }}>{authMode === 'login' ? t.signup : (lang === 'fr' ? 'Déjà inscrit ? Se connecter' : 'Already registered? Sign in')}</button>{authMessage && <p className="auth-message" role="status">{authMessage}</p>}</section> : <div className="account-content">
+      {passwordRecovery ? <section className="account-card account-page-card">
+        <span className="shop-mark">49</span><h2>{lang === 'fr' ? 'Nouveau mot de passe' : 'Choose a new password'}</h2>
+        <p>{lang === 'fr' ? 'Choisissez un nouveau mot de passe pour votre compte L’Angle 49.' : 'Choose a new password for your L’Angle 49 account.'}</p>
+        <form onSubmit={completePasswordReset}>
+          <label>{lang === 'fr' ? 'Nouveau mot de passe' : 'New password'}<input name="newPassword" type="password" minLength={8} maxLength={200} autoComplete="new-password" required /></label>
+          <label>{lang === 'fr' ? 'Confirmer le mot de passe' : 'Confirm password'}<input name="confirmPassword" type="password" minLength={8} maxLength={200} autoComplete="new-password" required /></label>
+          <button className="shop-cta full" disabled={!authConfigured || authBusy}><LockKeyhole size={16} />{authBusy ? '…' : (lang === 'fr' ? 'Enregistrer le mot de passe' : 'Save password')}</button>
+        </form>
+        {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
+      </section> : !authUser ? <section className="account-card account-page-card">
+        <span className="shop-mark">49</span><h2>{t.account}</h2>
+        <p>{authConfigured ? t.connectOrders : (lang === 'fr' ? 'Configurez les variables Supabase dans .env.local.' : 'Set your Supabase variables in .env.local.')}</p>
+        {!resetMode && <>
+          <button className="google-login" disabled={!authConfigured || authBusy} onClick={() => { try { signInGoogle(); } catch (cause) { setAuthMessage((cause as Error).message); } }}><span>G</span>{t.google}</button>
+          <div className="form-divider">{lang === 'fr' ? 'ou par e-mail' : 'or with email'}</div>
+          <form onSubmit={authenticate}>
+            <label>{t.email}<input name="email" type="email" autoComplete="email" required /></label>
+            <label>{t.password}<input name="password" type="password" autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} minLength={8} required /></label>
+            <button className="shop-cta full" disabled={!authConfigured || authBusy}><LockKeyhole size={16} />{authMode === 'signup' ? t.create : t.signIn}</button>
+          </form>
+          {authMode === 'login' && <button className="auth-switch" onClick={() => { setResetMode(true); setAuthMessage(''); }}>{lang === 'fr' ? 'Mot de passe oublié ?' : 'Forgot password?'}</button>}
+          <button className="auth-switch" onClick={() => { setAuthMode(authMode === 'signup' ? 'login' : 'signup'); setAuthMessage(''); }}>{authMode === 'signup' ? (lang === 'fr' ? 'Déjà inscrit ? Se connecter' : 'Already registered? Sign in') : t.signup}</button>
+        </>}
+        {resetMode && <>
+          <p>{lang === 'fr' ? 'Saisissez votre adresse e-mail pour recevoir un lien de réinitialisation.' : 'Enter your email address to receive a reset link.'}</p>
+          <form onSubmit={sendPasswordReset}>
+            <label>{t.email}<input name="email" type="email" autoComplete="email" required /></label>
+            <button className="shop-cta full" disabled={!authConfigured || authBusy}><LockKeyhole size={16} />{authBusy ? '…' : (lang === 'fr' ? 'Envoyer le lien' : 'Send reset link')}</button>
+          </form>
+          <button className="auth-switch" onClick={() => { setResetMode(false); setAuthMessage(''); }}>{lang === 'fr' ? 'Retour à la connexion' : 'Back to sign in'}</button>
+        </>}
+        {authMessage && <p className="auth-message" role="status">{authMessage}</p>}
+      </section> : <div className="account-content">
         <section className="order-history"><div className="order-history-heading"><h2>{t.history}</h2><span>{orders.length}</span></div>{!orders.length ? <div className="shop-empty small"><ShoppingBag size={34} /><p>{t.noOrders}</p></div> : orders.map((order) => <article className="history-order" key={order.id}><header><div><b>{t.order} #{order.order_number}</b><small>{new Date(order.created_at).toLocaleString(lang === 'fr' ? 'fr-FR' : 'en-GB', { timeZone: 'Europe/Paris', dateStyle: 'medium', timeStyle: 'short' })}</small></div><span className={`history-status ${order.payment_status === 'paid' ? 'paid' : ''}`}>{statusLabel(order.status, t)}</span></header><div className="history-order-lines">{(order.order_items ?? []).map((item) => <div key={item.id}><span>{item.quantity} × {item.name_snapshot}</span><b>{money(item.quantity * item.unit_price_cents)}</b>{typeof item.choices?.variant === 'string' && <small>{item.choices.variant}</small>}{item.instructions && <small>{item.instructions}</small>}</div>)}</div><footer><span>{order.channel === 'livraison' ? t.delivery : t.menu}</span><strong>{money(order.total_cents)}</strong></footer></article>)}</section>
 
         <section className="address-book"><div className="order-history-heading"><h2>{t.addresses}</h2><span>{addresses.length}</span></div>
