@@ -10,6 +10,7 @@ import {
   ShoppingBag,
   UtensilsCrossed,
   Bike,
+  Globe2,
   ArrowRight,
   Trash2,
   Check,
@@ -19,6 +20,7 @@ import {
   Sandwich,
   Beef,
   IceCreamBowl,
+  Carrot,
   ChefHat,
   Coffee,
   Heart,
@@ -42,6 +44,8 @@ import Orders, { Tickets } from './components/Orders';
 import Reports from './components/Reports';
 import Admin, { AdminLogin } from './components/Admin';
 import { Counter, ErrorMessage, Modal } from './components/ui';
+import Storefront from './components/Storefront';
+import OnlineOrders from './components/OnlineOrders';
 const categoryIcons: Record<string, LucideIcon> = {
   burgers: Beef,
   tacos: Flame,
@@ -54,14 +58,20 @@ const categoryIcons: Record<string, LucideIcon> = {
   partager: Coffee,
   crepes: IceCreamBowl,
   enfant: Heart,
+  salades: Carrot,
+  patisseries: IceCreamBowl,
+  couscous: UtensilsCrossed,
+  frites: ShoppingBag,
 };
 const nav = [
   { id: 'caisse', name: 'La caisse', icon: LayoutGrid },
   { id: 'orders', name: 'Commandes', icon: ReceiptText },
+  { id: 'online_orders', name: 'Commandes en ligne', icon: Globe2 },
   { id: 'reports', name: 'Chiffre d’affaires', icon: BarChart3 },
   { id: 'admin', name: 'Administration', icon: ShieldCheck },
 ];
 export default function App() {
+  if (location.pathname !== '/u49') return <Storefront />;
   const [boot, setBoot] = useState<Bootstrap | null>(null);
   const [fatal, setFatal] = useState('');
   const [view, setView] = useState('caisse');
@@ -87,19 +97,12 @@ export default function App() {
   useEffect(() => {
     refresh();
     const t = setInterval(() => setClock(new Date()), 30000);
-    return () => clearInterval(t);
+    const menuTimer = setInterval(refresh, 30000);
+    return () => { clearInterval(t); clearInterval(menuTimer); };
   }, [refresh]);
   useEffect(() => {
-    const mark = () =>
-      window.caisse?.activity(cart.length > 0 || Boolean(edit || checkout || login || ticket));
-    mark();
-    window.addEventListener('pointerdown', mark);
-    window.addEventListener('keydown', mark);
-    return () => {
-      window.removeEventListener('pointerdown', mark);
-      window.removeEventListener('keydown', mark);
-    };
-  }, [cart.length, edit, checkout, login, ticket]);
+    if (boot && !boot.staffAuthorized) setLogin(true);
+  }, [boot?.staffAuthorized]);
   useEffect(() => {
     if (!boot?.isAdmin) return;
     let active = true,
@@ -231,7 +234,7 @@ export default function App() {
           <div className="local-status">
             <span className="green-dot" />
             <div>
-              En local<small>Données sur cet ordinateur</small>
+              Supabase<small>Données partagées en ligne</small>
             </div>
           </div>
           <button className="drawer-button" onClick={drawer} disabled={drawerBusy}>
@@ -516,6 +519,8 @@ export default function App() {
           </div>
         ) : view === 'orders' ? (
           <Orders isAdmin={boot.isAdmin} refreshKey={refreshKey} />
+        ) : view === 'online_orders' ? (
+          <OnlineOrders />
         ) : view === 'reports' ? (
           <Reports boot={boot} />
         ) : boot.isAdmin ? (
@@ -558,11 +563,11 @@ export default function App() {
       {ticket && <Tickets order={ticket} onClose={() => setTicket(null)} />}
       {login && (
         <AdminLogin
-          ready={boot.adminReady}
-          onClose={() => setLogin(false)}
-          onSuccess={() => {
+          required={!boot.staffAuthorized}
+          onClose={() => { if (boot.staffAuthorized) setLogin(false); }}
+          onSuccess={(role) => {
             setLogin(false);
-            setView('admin');
+            setView(role === 'admin' ? 'admin' : 'caisse');
             refresh();
           }}
         />

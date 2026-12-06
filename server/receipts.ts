@@ -9,7 +9,9 @@ export function receipt(order: Order, type: 'customer' | 'kitchen', duplicate = 
     new Date(order.createdAt).toLocaleString('fr-FR', { timeZone: 'Europe/Paris' }),
     channelLabel[order.channel],
   ];
+  if (order.source === 'online') lines.push(`COMMANDE WEB #${order.onlineNumber ?? order.number} · LIVRAISON`);
   if (duplicate) lines.push('*** DUPLICATA ***');
+  if (order.comment?.trim()) lines.push(`INSTRUCTIONS : ${order.comment.trim()}`);
   lines.push('────────────────────────────');
   for (const item of order.lines) {
     lines.push(

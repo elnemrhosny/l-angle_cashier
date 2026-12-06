@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { ReceiptText, Undo2, Printer } from 'lucide-react';
 import { rpc } from '../api';
 import { money, channelLabel, type Order, type PrintJob } from '../shared/model';
+import { printReceipt } from '../printReceipt';
 import { Modal, Counter, ErrorMessage } from './ui';
 export function Tickets({ order, onClose }: { order: Order; onClose: () => void }) {
   const [jobs, setJobs] = useState<PrintJob[]>([]);
@@ -20,17 +21,23 @@ export function Tickets({ order, onClose }: { order: Order; onClose: () => void 
     setBusy(true);
     try {
       await rpc('tickets.reprint', { orderId: order.id, type: tab });
-      await load();
+      const next = await rpc<PrintJob[]>('tickets.list', { orderId: order.id });
+      setJobs(next);
     } catch (e) {
       setError((e as Error).message);
     } finally {
       setBusy(false);
     }
   };
+  const printCurrent = () => {
+    if (!ticket?.text) return;
+    try { printReceipt(ticket.text, `${tab === 'kitchen' ? 'Bon cuisine' : 'Ticket client'} · L’Angle 49`); }
+    catch (e) { setError((e as Error).message); }
+  };
   return (
     <Modal
       title={`Tickets · Commande ${order.number}`}
-      subtitle="Aperçu de simulation · aucune impression physique"
+      subtitle="Choisissez l’imprimante dans la fenêtre d’impression du navigateur."
       onClose={onClose}
     >
       <div className="modal-body">
@@ -49,9 +56,12 @@ export function Tickets({ order, onClose }: { order: Order; onClose: () => void 
         <button className="secondary" onClick={onClose}>
           Fermer
         </button>
+        <button className="secondary" disabled={busy || !ticket?.text} onClick={printCurrent}>
+          <Printer size={16} /> Imprimer
+        </button>
         <button className="primary" disabled={busy} onClick={reprint}>
           <Printer size={16} />
-          Simuler un duplicata
+          Créer un duplicata
         </button>
       </footer>
     </Modal>

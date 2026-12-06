@@ -9,7 +9,11 @@ export type Kind =
   | 'crepe'
   | 'panini'
   | 'sharing'
-  | 'child';
+  | 'child'
+  | 'salad'
+  | 'pastry'
+  | 'couscous'
+  | 'fries';
 export interface Variant {
   id: string;
   name: string;
@@ -68,7 +72,7 @@ export interface SavedLine extends CartLine {
 export type Channel = 'sur_place' | 'emporter' | 'livraison';
 export type Method = 'cash' | 'card';
 export interface Order {
-  id: number;
+  id: number | string;
   requestId: string;
   number: string;
   createdAt: string;
@@ -79,14 +83,17 @@ export interface Order {
   customer: { name: string; phone: string; address: string } | null;
   total: number;
   deliveryFee: number;
+  comment?: string;
   tendered: number;
   lines: SavedLine[];
   refunded: number;
   feeRefunded: boolean;
+  source?: 'counter' | 'online';
+  onlineNumber?: number;
 }
 export interface PrintJob {
-  id: number;
-  orderId: number;
+  id: number | string;
+  orderId: number | string;
   type: 'customer' | 'kitchen' | 'refund';
   status: 'simulated';
   createdAt: string;
@@ -94,8 +101,8 @@ export interface PrintJob {
   duplicate: boolean;
 }
 export interface Refund {
-  id: number;
-  orderId: number;
+  id: number | string;
+  orderId: number | string;
   amount: number;
   day: string;
   createdAt: string;
@@ -109,6 +116,7 @@ export interface Bootstrap {
   today: string;
   cutoff: string;
   hardware: 'simulation';
+  staffAuthorized?: boolean;
 }
 export interface ReportFilters {
   from: string;
@@ -132,15 +140,19 @@ export interface Report {
 export const categories = [
   { id: 'burgers', name: 'Burgers', kind: 'burger' },
   { id: 'tacos', name: 'Tacos', kind: 'taco' },
-  { id: 'sandwichs', name: 'Sandwichs', kind: 'sandwich' },
   { id: 'signature', name: 'Signature', kind: 'signature' },
+  { id: 'sandwichs', name: 'Sandwichs', kind: 'sandwich' },
   { id: 'pizzas', name: 'Pizzas', kind: 'pizza' },
-  { id: 'famille', name: 'La Famille Pizza', kind: 'family' },
+  { id: 'famille', name: 'Nos spécialités', kind: 'family' },
   { id: 'assiettes', name: 'Assiettes', kind: 'plate' },
   { id: 'paninis', name: 'Paninis', kind: 'panini' },
-  { id: 'partager', name: 'À partager', kind: 'sharing' },
   { id: 'crepes', name: 'Crêpes', kind: 'crepe' },
   { id: 'enfant', name: 'Menu enfant', kind: 'child' },
+  { id: 'salades', name: 'Salades', kind: 'salad' },
+  { id: 'patisseries', name: 'Pâtisseries', kind: 'pastry' },
+  { id: 'partager', name: 'À partager', kind: 'sharing' },
+  { id: 'couscous', name: 'Couscous', kind: 'couscous' },
+  { id: 'frites', name: 'Frites & extras', kind: 'fries' },
 ] as const;
 export const vegetables = ['Oignons', 'Tomates', 'Salade'];
 export const plateVegetables = [...vegetables, 'Betterave'];

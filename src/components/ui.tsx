@@ -6,12 +6,14 @@ export function Modal({
   children,
   onClose,
   wide = false,
+  closable = true,
 }: {
   title: string;
   subtitle?: string;
   children: ReactNode;
   onClose: () => void;
   wide?: boolean;
+  closable?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -34,9 +36,7 @@ export function Modal({
           <h2>{title}</h2>
           {subtitle && <p>{subtitle}</p>}
         </div>
-        <button className="icon-button" aria-label="Fermer" onClick={onClose}>
-          <X size={21} />
-        </button>
+        {closable && <button className="icon-button" aria-label="Fermer" onClick={onClose}><X size={21} /></button>}
       </header>
       {children}
     </dialog>

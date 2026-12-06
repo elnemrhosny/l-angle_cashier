@@ -12,28 +12,24 @@ import { rpc } from '../api';
 import { categories, money, type Bootstrap, type Product, type Settings } from '../shared/model';
 import { Modal, ErrorMessage } from './ui';
 export function AdminLogin({
-  ready,
+  required,
   onClose,
   onSuccess,
 }: {
-  ready: boolean;
+  required?: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  onSuccess: (role: string) => void;
 }) {
+  const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [confirm, setConfirm] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!ready && password !== confirm) {
-      setError('Les mots de passe ne correspondent pas.');
-      return;
-    }
     setBusy(true);
     try {
-      await rpc(ready ? 'admin.login' : 'admin.setup', { password });
-      onSuccess();
+      const session = await rpc<{ role: string }>('admin.login', { email: email.trim(), password });
+      onSuccess(session.role);
     } catch (e) {
       setError((e as Error).message);
     } finally {
@@ -42,9 +38,10 @@ export function AdminLogin({
   };
   return (
     <Modal
-      title={ready ? 'Accès administration' : 'Créer le compte administrateur'}
-      subtitle="Votre commande en cours est conservée."
+      title={required ? 'Connexion caisse' : 'Accès administration'}
+      subtitle="Compte professionnel Supabase · L’Angle 49"
       onClose={onClose}
+      closable={!required}
     >
       <form onSubmit={submit}>
         <div className="modal-body">
@@ -52,47 +49,33 @@ export function AdminLogin({
             <LockKeyhole size={30} />
           </div>
           <p>
-            {ready
-              ? 'Saisissez votre mot de passe pour gérer le menu et accéder à l’historique complet.'
-              : 'Choisissez un mot de passe personnel. Aucun mot de passe par défaut n’est défini.'}
+            Saisissez l’adresse e-mail et le mot de passe de votre compte professionnel Supabase.
           </p>
+          <label>
+            Adresse e-mail
+            <input autoFocus type="email" autoComplete="username" required value={email} onChange={(event) => setEmail(event.target.value)} />
+          </label>
           <label>
             Mot de passe
             <input
-              autoFocus
               type="password"
-              minLength={10}
+              minLength={8}
               maxLength={200}
               required
-              autoComplete={ready ? 'current-password' : 'new-password'}
+              autoComplete="current-password"
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
-          {!ready && (
-            <label>
-              Confirmer le mot de passe
-              <input
-                type="password"
-                minLength={10}
-                required
-                autoComplete="new-password"
-                value={confirm}
-                onChange={(e) => setConfirm(e.target.value)}
-              />
-            </label>
-          )}
           <p className="muted small">
-            10 caractères minimum. L’accès administrateur expire après 10 minutes d’inactivité.
+            La connexion n’accorde que les permissions attribuées au rôle de ce compte.
           </p>
           <ErrorMessage error={error} />
         </div>
         <footer className="modal-footer">
-          <button className="secondary" type="button" onClick={onClose}>
-            Annuler
-          </button>
+          {!required && <button className="secondary" type="button" onClick={onClose}>Annuler</button>}
           <button className="primary" disabled={busy}>
-            {busy ? 'Vérification…' : ready ? 'Se connecter' : 'Créer et continuer'}
+            {busy ? 'Vérification…' : 'Se connecter'}
           </button>
         </footer>
       </form>
@@ -187,7 +170,7 @@ function ProductEditor({
                 Nombre de viandes
                 <input
                   type="number"
-                  min={1}
+                  min={p.kind === 'plate' ? 0 : 1}
                   max={p.kind === 'plate' ? 3 : p.kind === 'signature' ? 1 : 4}
                   value={p.meatCount ?? 1}
                   onChange={(e) => setP({ ...p, meatCount: Number(e.target.value) })}

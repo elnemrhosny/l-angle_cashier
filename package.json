@@ -3,22 +3,17 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "main": "dist-electron/main.cjs",
-  "description": "Caisse locale L’Angle 49",
+  "description": "Site web L’Angle 49 avec caisse cloud Supabase",
   "author": "L’Angle 49",
   "scripts": {
     "dev": "vite --host 127.0.0.1",
-    "dev:desktop": "node scripts/desktop.mjs",
-    "build": "tsc --noEmit && vite build && node scripts/build-electron.mjs",
-    "start": "electron .",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview --host 127.0.0.1",
     "test": "node --import tsx tests/service.test.ts",
     "test:e2e": "playwright test",
-    "check": "tsc --noEmit",
-    "dist:win": "npm run build && electron-builder --win nsis",
-    "postinstall": "node node_modules/electron/install.js"
+    "check": "tsc --noEmit"
   },
   "dependencies": {
-    "electron-updater": "^6.6.2",
     "lucide-react": "^0.468.0",
     "pdf-lib": "^1.17.1",
     "react": "19.3.1",
@@ -31,33 +26,10 @@
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^6.0.0",
-    "electron": "45.3.1",
-    "electron-builder": "^26.0.0",
-    "esbuild": "^0.28.0",
     "prettier": "^3.10.1",
     "tsx": "^4.0.0",
     "typescript": "^5.9.3",
     "vite": "8.3.8"
-  },
-  "build": {
-    "appId": "fr.langle49.caisse",
-    "productName": "L’Angle 49 Caisse",
-    "directories": {
-      "output": "release"
-    },
-    "files": [
-      "dist/**/*",
-      "dist-electron/**/*",
-      "package.json"
-    ],
-    "win": {
-      "target": "nsis"
-    },
-    "nsis": {
-      "oneClick": false,
-      "allowToChangeInstallationDirectory": true
-    },
-    "publish": null
   },
   "engines": {
     "node": ">=24"

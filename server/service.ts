@@ -4,7 +4,7 @@ import { mkdirSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { z } from 'zod';
 import { initialProducts, initialSettings } from '../src/shared/catalog.ts';
-import { categories, parisDay, shiftDay } from '../src/shared/model.ts';
+import { categories, defaultChoices, parisDay, shiftDay } from '../src/shared/model.ts';
 import type {
   Product,
   Settings,
@@ -52,6 +52,16 @@ export class Service {
           this.db.prepare('INSERT INTO products VALUES(?,?)').run(p.id, JSON.stringify(p));
         this.setMeta('settings', initialSettings);
         this.setMeta('schema', 1);
+      });
+    // Upgrade older cashier databases to the current published menu once.
+    // Order rows contain their own item and price snapshots, so sales history is preserved.
+    if (Number(this.meta('catalog_version') ?? 0) < 2)
+      this.transaction(() => {
+        const upsert = this.db.prepare(
+          'INSERT INTO products VALUES(?,?) ON CONFLICT(id) DO UPDATE SET data=excluded.data',
+        );
+        for (const p of initialProducts) upsert.run(p.id, JSON.stringify(p));
+        this.setMeta('catalog_version', 2);
       });
   }
   close() {
@@ -260,8 +270,8 @@ export class Service {
           );
           if (['taco', 'plate', 'signature'].includes(p.kind))
             insist(
-              p.meatCount &&
-                p.meatCount <= (p.kind === 'plate' ? 3 : p.kind === 'signature' ? 1 : 4),
+              p.meatCount !== undefined &&
+                (p.kind === 'plate' ? p.meatCount <= 3 : p.meatCount >= 1 && p.meatCount <= (p.kind === 'signature' ? 1 : 4)),
               'Nombre de viandes invalide.',
             );
           insist(
@@ -301,7 +311,7 @@ export class Service {
             .prepare('SELECT data,request_hash FROM orders WHERE request_id=?')
             .get(req.requestId);
           if (old) {
-            this.order((JSON.parse(old.data as string) as Order).id, session);
+            this.order(Number((JSON.parse(old.data as string) as Order).id), session);
             insist(
               old.request_hash === hash,
               'Cette opération a déjà été utilisée avec une autre commande.',
@@ -367,6 +377,106 @@ export class Service {
             if (o.paymentStatus === 'paid' && o.method === 'cash')
               this.audit(session, 'drawer.simulated', { orderId: id });
             return o;
+          });
+        }
+        case 'orders.importOnline': {
+          const req = z
+            .object({
+              id: z.uuid(),
+              orderNumber: z.number().int().positive(),
+              status: z.literal('paid'),
+              paymentStatus: z.literal('paid'),
+              createdAt: z.iso.datetime(),
+              customerName: z.string().trim().min(1).max(120),
+              customerEmail: z.email().nullable(),
+              customerPhone: z.string().trim().min(1).max(40),
+              deliveryAddress: z.string().trim().min(1).max(500),
+              comment: z.string().max(500),
+              subtotalCents: z.number().int().positive(),
+              deliveryFeeCents: z.number().int().min(0),
+              totalCents: z.number().int().positive(),
+              lines: z
+                .array(
+                  z.object({
+                    id: z.uuid(),
+                    productId: z.string().nullable(),
+                    name: z.string().trim().min(1).max(120),
+                    quantity: z.number().int().min(1).max(99),
+                    unitPriceCents: z.number().int().positive(),
+                    choices: z.record(z.string(), z.unknown()),
+                    instructions: z.string().max(500),
+                  }),
+                )
+                .min(1)
+                .max(100),
+            })
+            .strict()
+            .parse(input);
+          const amount = req.lines.reduce((sum, item) => sum + item.quantity * item.unitPriceCents, 0);
+          insist(amount === req.subtotalCents, 'Le sous-total de la commande web est invalide.');
+          insist(amount + req.deliveryFeeCents === req.totalCents, 'Le total de la commande web est invalide.');
+          const requestHash = createHash('sha256').update(JSON.stringify(req)).digest('hex');
+          const old = this.db.prepare('SELECT data,request_hash FROM orders WHERE request_id=?').get(req.id);
+          if (old) {
+            const saved = JSON.parse(old.data as string) as Order;
+            insist(old.request_hash === requestHash, 'Cette commande web a déjà été importée avec un autre contenu.');
+            return saved;
+          }
+          const createdAt = new Date(req.createdAt);
+          insist(Number.isFinite(createdAt.getTime()), 'Date de commande invalide.');
+          return this.transaction(() => {
+            const row = this.db
+              .prepare('INSERT INTO orders(request_id,request_hash,day,data) VALUES(?,?,?,?)')
+              .run(req.id, requestHash, parisDay(createdAt), '{}');
+            const id = Number(row.lastInsertRowid);
+            const products = new Map(this.products().map((p) => [p.id, p]));
+            const lines = req.lines.map((item) => {
+              const product = item.productId ? products.get(item.productId) : undefined;
+              const defaults = product
+                ? defaultChoices(product)
+                : { meats: [], vegetables: [], sauceMode: 'none' as const, sauces: [], fries: false, cheeseSauce: false, supplements: {}, gratin: '', removed: [], variant: '' };
+              const choices = { ...defaults, ...item.choices } as import('../src/shared/model.ts').Choices;
+              const details = Object.entries(item.choices)
+                .filter(([, value]) => value !== null && value !== '' && value !== false && (!Array.isArray(value) || value.length > 0))
+                .map(([key, value]) => `${key} : ${Array.isArray(value) ? value.join(', ') : typeof value === 'object' ? JSON.stringify(value) : String(value)}`);
+              return {
+                key: item.id,
+                productId: item.productId ?? item.id,
+                quantity: item.quantity,
+                choices,
+                note: item.instructions,
+                name: item.name,
+                category: product?.category ?? 'online',
+                unitPrice: item.unitPriceCents,
+                details,
+                refundedQuantity: 0,
+              };
+            });
+            const order: Order = {
+              id,
+              requestId: req.id,
+              number: String(id).padStart(4, '0'),
+              createdAt: createdAt.toISOString(),
+              day: parisDay(createdAt),
+              channel: 'livraison',
+              method: 'card',
+              paymentStatus: 'paid',
+              customer: { name: req.customerName, phone: req.customerPhone, address: req.deliveryAddress },
+              total: req.totalCents,
+              deliveryFee: req.deliveryFeeCents,
+              comment: req.comment,
+              tendered: req.totalCents,
+              lines,
+              refunded: 0,
+              feeRefunded: false,
+              source: 'online',
+              onlineNumber: req.orderNumber,
+            };
+            this.save(order);
+            this.print(order, 'customer');
+            this.print(order, 'kitchen');
+            this.audit(session, 'orders.importOnline', { onlineOrderNumber: req.orderNumber, orderId: id });
+            return order;
           });
         }
         case 'orders.list':

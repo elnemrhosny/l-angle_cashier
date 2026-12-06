@@ -65,12 +65,16 @@ export const productSchema = z
       'panini',
       'sharing',
       'child',
+      'salad',
+      'pastry',
+      'couscous',
+      'fries',
     ]),
     name: z.string().trim().min(1).max(100),
     price: z.number().int().min(0).max(100000),
     recipe: z.array(z.string().trim().min(1).max(80)).max(25),
     defaultSauce: z.string().max(80).optional(),
-    meatCount: z.number().int().min(1).max(4).optional(),
+    meatCount: z.number().int().min(0).max(4).optional(),
     variants: z
       .array(
         z.object({
